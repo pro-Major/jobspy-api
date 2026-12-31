@@ -30,6 +30,7 @@ class JobResponse(BaseModel):
     count: int
     jobs: List[Dict[str, Any]]
     cached: bool = False
+    db: Optional[Dict[str, Any]] = None
 
 class PaginatedJobResponse(BaseModel):
     count: int
@@ -40,3 +41,4 @@ class PaginatedJobResponse(BaseModel):
     cached: bool = False
     next_page: Optional[str] = None
     previous_page: Optional[str] = None
+    db: Optional[Dict[str, Any]] = None

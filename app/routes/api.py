@@ -1,12 +1,23 @@
 from fastapi import APIRouter, Depends, Query, HTTPException, Request
 from typing import List, Optional, Union
+import datetime as dt
 import logging
 import time
 import uuid
 import traceback
+from sqlalchemy.orm import Session
 
 from app.models import JobSearchParams, JobResponse, PaginatedJobResponse
 from app.config import settings
+from app.db.database import get_db, is_db_configured
+from app.db.repository import (
+    get_dashboard_stats,
+    get_job_by_id,
+    list_jobs,
+    list_search_runs,
+    save_search_results,
+    serialize_job,
+)
 from app.middleware.api_key_auth import get_api_key
 from app.services.job_service import JobService
 from app.utils.validation_helpers import VALID_PARAMETERS, get_parameter_suggestion, generate_error_suggestions
@@ -177,10 +188,15 @@ async def search_jobs(
     """
     request_id = str(uuid.uuid4())
     start_time = time.time()
-    
+
+    effective_site_name = site_name if site_name else settings.DEFAULT_SITE_NAMES
+    effective_country_indeed = (
+        country_indeed if country_indeed else settings.DEFAULT_COUNTRY_INDEED
+    )
+
     validate_job_search_params(
-        site_name=site_name,
-        country_indeed=country_indeed,
+        site_name=effective_site_name,
+        country_indeed=effective_country_indeed,
         hours_old=hours_old,
         job_type=job_type,
         is_remote=is_remote,
@@ -260,7 +276,17 @@ async def search_jobs(
     
     try:
         # Execute the search
-        jobs_df, is_cached = JobService.search_jobs(params.dict(exclude_none=True))
+        search_params_dict = params.dict(exclude_none=True)
+        jobs_df, is_cached = JobService.search_jobs(search_params_dict)
+        all_records = jobs_df.to_dict('records') if not jobs_df.empty else []
+        duration_ms = int((time.time() - start_time) * 1000)
+        db_summary = save_search_results(
+            records=all_records,
+            search_params=search_params_dict,
+            request_id=request_id,
+            cached=is_cached,
+            duration_ms=duration_ms,
+        )
         
         # Return results - either paginated or all at once
         if paginate:
@@ -312,11 +338,12 @@ async def search_jobs(
                 "jobs": jobs_list,
                 "cached": is_cached,
                 "next_page": next_page,
-                "previous_page": previous_page
+                "previous_page": previous_page,
+                "db": db_summary,
             }
         else:
             # Return all results without pagination
-            jobs_list = jobs_df.to_dict('records') if not jobs_df.empty else []
+            jobs_list = all_records
             
             end_time = time.time()
             logger.info(f"Request {request_id}: Completed in {end_time - start_time:.2f} seconds. Found {len(jobs_list)} jobs")
@@ -324,7 +351,8 @@ async def search_jobs(
             return {
                 "count": len(jobs_list),
                 "jobs": jobs_list,
-                "cached": is_cached
+                "cached": is_cached,
+                "db": db_summary,
             }
     except Exception as e:
         if isinstance(e, HTTPException):
@@ -364,9 +392,15 @@ async def search_jobs_post(
     request_id = str(uuid.uuid4())
     start_time = time.time()
     
+    effective_site_name = params.site_name if isinstance(params.site_name, list) else [params.site_name]
+    effective_country_indeed = (
+        params.country_indeed if params.country_indeed else settings.DEFAULT_COUNTRY_INDEED
+    )
+    params.country_indeed = effective_country_indeed
+
     validate_job_search_params(
-        site_name=params.site_name if isinstance(params.site_name, list) else [params.site_name],
-        country_indeed=params.country_indeed,
+        site_name=effective_site_name,
+        country_indeed=effective_country_indeed,
         hours_old=params.hours_old,
         job_type=params.job_type,
         is_remote=params.is_remote,
@@ -378,14 +412,23 @@ async def search_jobs_post(
         paginate=getattr(params, "paginate", None),
     )
     
-    logger.info(f"Request {request_id}: Starting job search with parameters: {params.dict(exclude_none=True)}")
+    search_params_dict = params.dict(exclude_none=True)
+    logger.info(f"Request {request_id}: Starting job search with parameters: {search_params_dict}")
     
     try:
         # Execute the search
-        jobs_df, is_cached = JobService.search_jobs(params.dict(exclude_none=True))
+        jobs_df, is_cached = JobService.search_jobs(search_params_dict)
         
         # Return all results without pagination
         jobs_list = jobs_df.to_dict('records') if not jobs_df.empty else []
+        duration_ms = int((time.time() - start_time) * 1000)
+        db_summary = save_search_results(
+            records=jobs_list,
+            search_params=search_params_dict,
+            request_id=request_id,
+            cached=is_cached,
+            duration_ms=duration_ms,
+        )
         
         end_time = time.time()
         logger.info(f"Request {request_id}: Completed in {end_time - start_time:.2f} seconds. Found {len(jobs_list)} jobs")
@@ -393,7 +436,8 @@ async def search_jobs_post(
         return {
             "count": len(jobs_list),
             "jobs": jobs_list,
-            "cached": is_cached
+            "cached": is_cached,
+            "db": db_summary,
         }
     except Exception as e:
         if isinstance(e, HTTPException):
@@ -421,3 +465,116 @@ async def search_jobs_post(
                 "suggestion": suggestion
             }
         )
+
+
+def _require_db():
+    if not is_db_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Database is not configured. Set DATABASE_URL to enable saved job endpoints.",
+        )
+
+
+@router.get("/jobs", dependencies=[Depends(get_api_key)])
+def get_saved_jobs(
+    site: Optional[str] = Query(None, description="Filter by job site (e.g. indeed, linkedin, naukri)"),
+    company: Optional[str] = Query(None, description="Filter by company name (substring match)"),
+    search_term: Optional[str] = Query(None, description="Filter by title, search_term, or description"),
+    location: Optional[str] = Query(None, description="Filter by location (substring match)"),
+    is_remote: Optional[bool] = Query(None, description="Filter by remote flag"),
+    since: Optional[str] = Query(None, description="Filter jobs last seen at/after ISO date or datetime"),
+    include_raw: bool = Query(False, description="Include raw_data JSONB payload"),
+    limit: int = Query(50, ge=1, le=200, description="Max results to return"),
+    offset: int = Query(0, ge=0, description="Offset for pagination"),
+    sort: str = Query("last_seen_at", description="Sort column: last_seen_at, first_seen_at, date_posted, min_amount, max_amount, id"),
+    order: str = Query("desc", description="Sort order: desc or asc"),
+    db: Session = Depends(get_db),
+):
+    """Fetch deduplicated jobs saved in PostgreSQL."""
+    _require_db()
+    since_dt = None
+    if since:
+        try:
+            since_dt = dt.datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid 'since' value. Use ISO 8601 date or datetime (e.g. 2026-12-30 or 2026-12-30T10:00:00Z).",
+            )
+
+    total, items = list_jobs(
+        db=db,
+        site=site,
+        company=company,
+        search_term=search_term,
+        location=location,
+        is_remote=is_remote,
+        since=since_dt,
+        limit=limit,
+        offset=offset,
+        sort_by=sort,
+        sort_order=order,
+    )
+    return {
+        "total": total,
+        "count": len(items),
+        "limit": limit,
+        "offset": offset,
+        "jobs": [serialize_job(j, include_raw=include_raw) for j in items],
+    }
+
+
+@router.get("/jobs/{job_id}", dependencies=[Depends(get_api_key)])
+def get_saved_job(job_id: int, db: Session = Depends(get_db)):
+    """Fetch a single saved job by ID (including raw_data)."""
+    _require_db()
+    job = get_job_by_id(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+    return serialize_job(job, include_raw=True)
+
+
+@router.get("/search_runs", dependencies=[Depends(get_api_key)])
+def get_search_runs(
+    limit: int = Query(20, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """List past search runs with new vs. duplicate job counts."""
+    _require_db()
+    total, runs = list_search_runs(db=db, limit=limit, offset=offset)
+    return {
+        "total": total,
+        "count": len(runs),
+        "limit": limit,
+        "offset": offset,
+        "search_runs": [
+            {
+                "id": r.id,
+                "request_id": r.request_id,
+                "params": r.params,
+                "total_found": r.total_found,
+                "new_saved": r.new_saved,
+                "duplicates_skipped": r.duplicates_skipped,
+                "cached": r.cached,
+                "duration_ms": r.duration_ms,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in runs
+        ],
+    }
+
+
+@router.get("/dashboard", dependencies=[Depends(get_api_key)])
+def get_dashboard(
+    top_limit: int = Query(10, ge=1, le=50, description="Max top companies to return"),
+    recent_runs: int = Query(10, ge=1, le=50, description="Max recent search runs to return"),
+    db: Session = Depends(get_db),
+):
+    """Return aggregated dashboard stats for saved jobs and search runs."""
+    _require_db()
+    return get_dashboard_stats(
+        db=db,
+        top_limit=top_limit,
+        recent_runs_limit=recent_runs,
+    )

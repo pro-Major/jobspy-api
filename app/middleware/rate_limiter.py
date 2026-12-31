@@ -2,11 +2,14 @@ import time
 from collections import defaultdict
 from typing import DefaultDict, Dict, List
 
-from fastapi import Request, HTTPException
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.status import HTTP_429_TOO_MANY_REQUESTS
 
 from app.config import settings
+
+EXEMPT_PATHS = {"/health", "/ping"}
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
@@ -17,11 +20,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.timeframe = settings.RATE_LIMIT_TIMEFRAME
     
     async def dispatch(self, request: Request, call_next):
-        if not self.enabled:
+        if not self.enabled or request.url.path in EXEMPT_PATHS:
             return await call_next(request)
         
         # Get client identifier (use API key if available, otherwise IP)
-        client_identifier = request.headers.get(settings.API_KEY_HEADER_NAME, request.client.host)
+        client_host = request.client.host if request.client else "unknown"
+        client_identifier = request.headers.get(settings.API_KEY_HEADER_NAME, client_host)
         
         # Check rate limit
         current_time = time.time()
@@ -35,12 +39,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Check if rate limit exceeded
         if len(self.rate_limits[client_identifier]) >= self.max_requests:
             reset_time = min(self.rate_limits[client_identifier]) + self.timeframe - current_time
-            headers = {"X-RateLimit-Reset": str(int(reset_time))}
+            headers = {
+                "X-RateLimit-Limit": str(self.max_requests),
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(int(reset_time)),
+            }
             
-            raise HTTPException(
+            return JSONResponse(
                 status_code=HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Rate limit exceeded. Maximum {self.max_requests} requests per {self.timeframe} seconds.",
-                headers=headers
+                content={
+                    "detail": f"Rate limit exceeded. Maximum {self.max_requests} requests per {self.timeframe} seconds."
+                },
+                headers=headers,
             )
         
         # Add current request timestamp

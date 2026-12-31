@@ -12,44 +12,51 @@ services:
     environment:
       # The most important settings that need consistent values
       - LOG_LEVEL=${LOG_LEVEL:-INFO}  # Default to INFO if not set elsewhere
-      - ENABLE_API_KEY_AUTH=${ENABLE_API_KEY_AUTH:-false}
-      - API_KEYS=${API_KEYS:-}
-      
+      - ENABLE_API_KEY_AUTH=${ENABLE_API_KEY_AUTH:-true}
+      - API_KEYS=${API_KEYS:-iamironman}
+
       # Rate Limiting (only enable if needed)
-      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-false}
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
       - RATE_LIMIT_REQUESTS=${RATE_LIMIT_REQUESTS:-100}
       - RATE_LIMIT_TIMEFRAME=${RATE_LIMIT_TIMEFRAME:-3600}
-      
+
       # Proxy Configuration
       - DEFAULT_PROXIES=${DEFAULT_PROXIES}
       - CA_CERT_PATH=${CA_CERT_PATH}
-      
+
       # JobSpy Default Settings
-      - DEFAULT_SITE_NAMES=${DEFAULT_SITE_NAMES:-indeed,linkedin,zip_recruiter,glassdoor,google,bayt,naukri}
+      - DEFAULT_SITE_NAMES=${DEFAULT_SITE_NAMES:-indeed,linkedin,zip_recruiter,glassdoor,google,bayt,naukri,}
       - DEFAULT_RESULTS_WANTED=${DEFAULT_RESULTS_WANTED:-20}
       - DEFAULT_DISTANCE=${DEFAULT_DISTANCE:-50}
       - DEFAULT_DESCRIPTION_FORMAT=${DEFAULT_DESCRIPTION_FORMAT:-markdown}
       - DEFAULT_COUNTRY_INDEED=${DEFAULT_COUNTRY_INDEED:-USA}
-      
+      - CUSTOM_SITE_NAMES=${CUSTOM_SITE_NAMES:-foundit,shine,timesjobs,instahyre,hirist,cutshort,wellfound,weekday,apna,workindia,iimjobs,uplers,internshala,jooble,talent,adzuna,jora,careerjet,simplyhired,whatjobs,jobrapido}
+
       # Caching
       - ENABLE_CACHE=${ENABLE_CACHE:-false}
       - CACHE_EXPIRY=${CACHE_EXPIRY:-3600}
-      
+
       # Logging
       - ENVIRONMENT=${ENVIRONMENT:-production}
-      
+
       # CORS
       - CORS_ORIGINS=${CORS_ORIGINS:-*}
-      
+
       # Health Endpoints
       - ENABLE_HEALTH_ENDPOINTS=${ENABLE_HEALTH_ENDPOINTS:-true}
       - ENABLE_DETAILED_HEALTH=${ENABLE_DETAILED_HEALTH:-true}
-      
+
       # API Documentation
       - ENABLE_SWAGGER_UI=${ENABLE_SWAGGER_UI:-true}
       - ENABLE_REDOC=${ENABLE_REDOC:-true}
       - SWAGGER_UI_PATH=${SWAGGER_UI_PATH:-/docs}
       - REDOC_PATH=${REDOC_PATH:-/redoc}
+
+      # PostgreSQL Database
+      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://jobspy:jobspy@postgres:5432/jobspy}
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - ./logs:/app/logs
       - ./scripts:/app/scripts  # Ensure scripts are mounted properly
@@ -63,3 +70,44 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: jobspy-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-jobspy}
+      - POSTGRES_USER=${POSTGRES_USER:-jobspy}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-jobspy}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - jobspy_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobspy} -d ${POSTGRES_DB:-jobspy}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: jobspy-pgadmin
+    restart: unless-stopped
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD:-admin123}
+      - PGADMIN_CONFIG_SERVER_MODE=False
+      - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin-servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  jobspy_pgdata:
+  pgadmin_data:

@@ -11,6 +11,7 @@ class HealthCheck(BaseModel):
     auth: Optional[Dict[str, Any]] = None
     rate_limiting: Optional[Dict[str, Any]] = None
     cache: Optional[Dict[str, Any]] = None
+    database: Optional[Dict[str, Any]] = None
     config: Optional[Dict[str, Any]] = None
     health_endpoints: Optional[Dict[str, bool]] = None
     timestamp: Optional[float] = None

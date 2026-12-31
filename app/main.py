@@ -18,6 +18,7 @@ from app.cache import cache
 from app.config import settings
 from app.core import config_bridge
 from app.core.logging_config import get_logger, setup_logging
+from app.db.database import init_db
 from app.middleware.rate_limiter import RateLimitMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware, log_request_middleware
 from app.routes import api, health
@@ -60,7 +61,10 @@ async def lifespan(app: FastAPI):
     
     # Log environment variables to help debugging
     log_environment_settings()
-    
+
+    # Initialize PostgreSQL schema if configured
+    init_db()
+
     # Yield control to the application
     yield
     

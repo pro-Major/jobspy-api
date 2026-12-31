@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request, Depends, HTTPException, status
 from app.models import HealthCheck
 from app.core.config import settings as core_settings
 from app.config import settings as app_settings
+from app.db.database import check_db_connection
 import logging
 import os
 import platform
@@ -50,6 +51,7 @@ async def health_check():
             "enabled": app_settings.ENABLE_CACHE,
             "expiry_seconds": app_settings.CACHE_EXPIRY,
         },
+        database=check_db_connection(),
         health_endpoints={
             "enabled": app_settings.ENABLE_HEALTH_ENDPOINTS,
             "detailed_health": app_settings.ENABLE_DETAILED_HEALTH,

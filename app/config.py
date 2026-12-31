@@ -80,6 +80,11 @@ class Settings:
         self.CACHE_EXPIRY, self.CACHE_EXPIRY_SOURCE = self._get_setting_with_source(
             "CACHE_EXPIRY", "3600", int
         )
+
+        # Database
+        self.DATABASE_URL, self.DATABASE_URL_SOURCE = self._get_setting_with_source(
+            "DATABASE_URL", None
+        )
         
         # Logging
         self.LOG_LEVEL, self.LOG_LEVEL_SOURCE = self._get_setting_with_source(
