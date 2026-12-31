@@ -186,20 +186,12 @@ The application follows a specific precedence for loading environment variables:
 
 1. Command line arguments
 2. Docker Compose environment section
-3. `.env` file in the project root
-4. Dockerfile ENV values
-5. Dockerfile ARG defaults
+3. `.env.local` file in the project root
+4. `.env` file in the project root
+5. Dockerfile ENV values
+6. Dockerfile ARG defaults
 
-Note: `.env.local` is **not** loaded automatically by default. It's only used when:
-- Explicitly loaded in your code
-- Specified in the `env_file` section of docker-compose.yml
-- Using the development setup with docker-compose.dev.yml
-
-To explicitly load `.env.local`:
-```bash
-# Run the helper script before starting the application
-python scripts/load_local_env.py
-```
+The application loads `.env` and then `.env.local`, so local secrets should live in `.env.local`. Keep real credentials out of version control.
 
 This loading order is important to understand when troubleshooting environment variable issues:
 - Values from higher in the list override values from lower in the list
@@ -253,6 +245,19 @@ docker run -p 8000:8000 \
 ENABLE_SWAGGER_UI=false
 ENABLE_REDOC=false
 ```
+
+## Job management MVP
+
+Start the API, then run the React app from `frontend/`:
+
+```bash
+.venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+cd frontend && npm install && npm run dev
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) to register with email and password, complete a profile, upload a resume, review matched jobs, and track applications. After `VITE_APP_BASE=/app/ npm run build`, the same UI is also served at [http://localhost:8000/app](http://localhost:8000/app).
+
+User APIs live under `/api/v1/auth` and `/api/v1/me` and use `Authorization: Bearer <token>`. Existing scraper endpoints still accept `x-api-key`.
 
 ## API Usage
 

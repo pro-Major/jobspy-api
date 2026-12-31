@@ -9,7 +9,15 @@ from starlette.status import HTTP_429_TOO_MANY_REQUESTS
 
 from app.config import settings
 
-EXEMPT_PATHS = {"/health", "/ping"}
+EXEMPT_PATHS = {"/health", "/ping", "/docs", "/redoc", "/openapi.json", "/app"}
+EXEMPT_PREFIXES = ("/app", "/static", "/api/v1/auth", "/api/v1/me")
+
+
+def is_rate_limit_exempt(path: str) -> bool:
+    if path in EXEMPT_PATHS:
+        return True
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in EXEMPT_PREFIXES)
+
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
@@ -20,7 +28,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.timeframe = settings.RATE_LIMIT_TIMEFRAME
     
     async def dispatch(self, request: Request, call_next):
-        if not self.enabled or request.url.path in EXEMPT_PATHS:
+        path = request.url.path
+        if (
+            not self.enabled
+            or is_rate_limit_exempt(path)
+        ):
             return await call_next(request)
         
         # Get client identifier (use API key if available, otherwise IP)

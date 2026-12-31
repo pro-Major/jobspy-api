@@ -3,16 +3,15 @@ import os
 from typing import List, Optional, Any, Dict, Tuple
 import logging
 
-# Try to load .env files - will be ignored if python-dotenv is not installed
+# Load project-root env files for local runs. .env.local overrides .env.
+# Docker still injects values through the process environment.
 try:
-    from dotenv import load_dotenv, find_dotenv
-    # Load only .env by default
-    dotenv_file = find_dotenv(".env")
-    if dotenv_file:
-        load_dotenv(dotenv_file)
-    
-    # .env.local is not loaded by default anymore
-    # If you need to load it, do so explicitly in your code
+    from pathlib import Path
+    from dotenv import load_dotenv
+
+    _ROOT = Path(__file__).resolve().parent.parent
+    load_dotenv(_ROOT / ".env")
+    load_dotenv(_ROOT / ".env.local", override=True)
 except ImportError:
     pass
 
@@ -84,6 +83,26 @@ class Settings:
         # Database
         self.DATABASE_URL, self.DATABASE_URL_SOURCE = self._get_setting_with_source(
             "DATABASE_URL", None
+        )
+
+        # User auth / uploads
+        self.JWT_SECRET, self.JWT_SECRET_SOURCE = self._get_setting_with_source(
+            "JWT_SECRET", "change-me-in-production"
+        )
+        self.JWT_EXPIRE_HOURS, self.JWT_EXPIRE_HOURS_SOURCE = self._get_setting_with_source(
+            "JWT_EXPIRE_HOURS", "168", int
+        )
+        self.UPLOAD_DIR, self.UPLOAD_DIR_SOURCE = self._get_setting_with_source(
+            "UPLOAD_DIR", "uploads"
+        )
+        self.LLM_API_KEY, self.LLM_API_KEY_SOURCE = self._get_setting_with_source(
+            "LLM_API_KEY", ""
+        )
+        self.LLM_BASE_URL, self.LLM_BASE_URL_SOURCE = self._get_setting_with_source(
+            "LLM_BASE_URL", "https://api.openai.com/v1"
+        )
+        self.LLM_MODEL, self.LLM_MODEL_SOURCE = self._get_setting_with_source(
+            "LLM_MODEL", "gpt-4o-mini"
         )
         
         # Logging

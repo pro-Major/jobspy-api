@@ -7,13 +7,18 @@ services:
     container_name: jobspy-docker-api
     ports:
       - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     env_file:
-      - .env
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
     environment:
       # The most important settings that need consistent values
       - LOG_LEVEL=${LOG_LEVEL:-INFO}  # Default to INFO if not set elsewhere
       - ENABLE_API_KEY_AUTH=${ENABLE_API_KEY_AUTH:-true}
-      - API_KEYS=${API_KEYS:-iamironman}
+      - API_KEYS=${API_KEYS:-}
 
       # Rate Limiting (only enable if needed)
       - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
@@ -53,13 +58,20 @@ services:
       - REDOC_PATH=${REDOC_PATH:-/redoc}
 
       # PostgreSQL Database
-      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://jobspy:jobspy@postgres:5432/jobspy}
+      - DATABASE_URL=${DATABASE_URL:-}
+      - JWT_SECRET=${JWT_SECRET:-}
+      - JWT_EXPIRE_HOURS=${JWT_EXPIRE_HOURS:-168}
+      - UPLOAD_DIR=/app/uploads
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
+      - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - ./logs:/app/logs
       - ./scripts:/app/scripts  # Ensure scripts are mounted properly
+      - ./uploads:/app/uploads
     restart: unless-stopped
     # Use bash explicitly to execute scripts and fix permission issues
     command: >
@@ -78,7 +90,7 @@ services:
     environment:
       - POSTGRES_DB=${POSTGRES_DB:-jobspy}
       - POSTGRES_USER=${POSTGRES_USER:-jobspy}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-jobspy}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -95,8 +107,8 @@ services:
     container_name: jobspy-pgadmin
     restart: unless-stopped
     environment:
-      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
-      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD:-admin123}
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL:-}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD:-}
       - PGADMIN_CONFIG_SERVER_MODE=False
       - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
     ports:

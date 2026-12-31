@@ -26,11 +26,10 @@ def verify_env_loading():
     else:
         print(".env file not found")
     
-    # Check if .env.local exists, but note that it's not loaded by default
+    # The application loads .env.local after .env and lets it override defaults.
     if env_local_file.exists():
         print(f"Found .env.local file at {env_local_file.absolute()}")
-        print("NOTE: .env.local is not automatically loaded by the application.")
-        print("To use .env.local, you must explicitly load it or use docker-compose.dev.yml")
+        print("NOTE: .env.local is loaded automatically and overrides .env.")
         
         # Still load it for debugging purposes
         local_vars = dotenv.dotenv_values(env_local_file)

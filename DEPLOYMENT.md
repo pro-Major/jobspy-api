@@ -1,7 +1,7 @@
 # Deployment Guide
 
 ## Production (Docker Compose)
-1. Copy `.env.example` → `.env` and fill in values.
+1. Copy `.env.example` → `.env.local` and fill in values.
 2. `docker-compose up -d`
 3. Verify: `docker-compose logs jobspy-api`
 

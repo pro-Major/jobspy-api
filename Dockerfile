@@ -71,8 +71,8 @@ RUN pip install --no-cache-dir -r requirements.txt && \
 # Copy application code
 COPY . .
 
-# Create logs directory
-RUN mkdir -p logs
+# Create logs and upload directories
+RUN mkdir -p logs uploads
 
 # Make all scripts executable
 RUN find /app/scripts -type f -name "*.sh" -exec chmod +x {} \; && \

@@ -1,6 +1,8 @@
 # Environment variables
+.env
 .env.local
 .env.*.local
+!.env.example
 
 # Python
 __pycache__/
@@ -15,6 +17,8 @@ downloads/
 eggs/
 .eggs/
 lib/
+!frontend/src/lib/
+!frontend/src/lib/**
 lib64/
 parts/
 sdist/
@@ -62,3 +66,6 @@ logs/
 *.log
 temp/
 jobs.csv
+uploads/
+frontend/node_modules/
+frontend/dist/
