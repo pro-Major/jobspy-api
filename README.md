@@ -255,7 +255,7 @@ Start the API, then run the React app from `frontend/`:
 cd frontend && npm install && npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) to register with email and password, complete a profile, upload a resume, review matched jobs, and track applications. After `VITE_APP_BASE=/app/ npm run build`, the same UI is also served at [http://localhost:8000/app](http://localhost:8000/app).
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) for the React UI. Port 8000 is the FastAPI backend only.
 
 User APIs live under `/api/v1/auth` and `/api/v1/me` and use `Authorization: Bearer <token>`. Existing scraper endpoints still accept `x-api-key`.
 

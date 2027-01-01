@@ -12,11 +12,3 @@ npm run dev
 ```
 
 Open http://127.0.0.1:5173. API requests are proxied to http://127.0.0.1:8000.
-
-## Serve from FastAPI
-
-```bash
-npm run build:app
-```
-
-Then open http://127.0.0.1:8000/app.

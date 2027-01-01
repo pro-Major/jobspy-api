@@ -44,13 +44,38 @@ export type Job = {
   min_amount: number | null
   max_amount: number | null
   currency: string | null
+  interval: string | null
+  salary_source: string | null
   description?: string | null
+  search_term: string | null
+  search_location: string | null
+  first_seen_at: string | null
+  last_seen_at: string | null
+  times_seen: number | null
   match_score: number | null
   matching_skills: string[]
   missing_skills: string[]
   reason: string | null
   shortlisted: boolean
   ignored: boolean
+  experience: string | null
+  job_skills: string | null
+  job_level: string | null
+  job_function: string | null
+  work_from_home_type: string | null
+  listing_type: string | null
+  vacancy_count: string | null
+  company_industry: string | null
+  company_num_employees: string | null
+  company_rating: string | null
+  company_revenue: string | null
+  company_reviews_count: string | null
+  company_url: string | null
+  company_url_direct: string | null
+  company_addresses: string | null
+  company_description: string | null
+  company_logo: string | null
+  emails: string | null
 }
 
 export type Application = {

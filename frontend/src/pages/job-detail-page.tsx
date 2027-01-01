@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "react-router-dom"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { api } from "@/lib/api"
 import type { Job } from "@/lib/types"
+import { JobDetailGrid } from "@/pages/jobs-page"
 
 export function JobDetailPage() {
   const { jobId } = useParams()
@@ -65,18 +65,10 @@ export function JobDetailPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{job.title || "Untitled"}</h1>
         <p className="text-sm text-muted-foreground">
-          {[job.company, job.location, job.site].filter(Boolean).join(" · ")}
+          {[job.company, job.location, job.site, job.experience].filter(Boolean).join(" · ")}
         </p>
         <p className="mt-3 text-sm font-semibold">Match score {job.match_score ?? "-"}</p>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {job.matching_skills.map((skill) => (
-          <Badge key={skill} variant="outline">
-            {skill}
-          </Badge>
-        ))}
-      </div>
-      {job.reason ? <p className="text-sm text-muted-foreground">{job.reason}</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -107,9 +99,7 @@ export function JobDetailPage() {
       </div>
       <Card>
         <CardContent>
-          <pre className="whitespace-pre-wrap font-sans text-sm leading-6">
-            {job.description || "No description available."}
-          </pre>
+          <JobDetailGrid job={job} />
         </CardContent>
       </Card>
     </div>

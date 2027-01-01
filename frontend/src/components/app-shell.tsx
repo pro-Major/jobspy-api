@@ -61,7 +61,7 @@ export function AppShell() {
           </div>
         </div>
       </aside>
-      <main className="p-6 md:p-8">
+      <main className="min-w-0 p-6 md:p-8">
         <Outlet />
       </main>
     </div>

@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.auth import create_access_token, get_current_user, hash_password, verify_password
@@ -32,6 +31,30 @@ router = APIRouter()
 MATCH_WINDOW = 50
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EXPERIENCE_RANGE_RE = re.compile(
+    r"(?P<start>\d+(?:\.\d+)?)\s*(?:\+|plus)?\s*(?:-|–|—|to)\s*(?P<end>\d+(?:\.\d+)?)\s*\+?\s*(?P<unit>months?|mos?|years?|yrs?|yr)\b",
+    re.I,
+)
+EXPERIENCE_PLUS_RE = re.compile(
+    r"(?P<start>\d+(?:\.\d+)?)\s*\+\s*(?P<unit>years?|yrs?|yr)\b",
+    re.I,
+)
+EXPERIENCE_SINGLE_RE = re.compile(
+    r"(?P<start>\d+(?:\.\d+)?)\s*(?P<unit>years?|yrs?|yr)\b",
+    re.I,
+)
+EXPERIENCE_MONTHS_RE = re.compile(
+    r"(?:exp(?:erience)?[:\s]+)?(?P<start>\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(?P<end>\d+(?:\.\d+)?)\s*(?P<unit>months?|mos?)\b",
+    re.I,
+)
+EXPERIENCE_MONTHS_SPAN_RE = re.compile(
+    r"(?P<start>\d+(?:\.\d+)?)\s*(?:months?|mos?)\s*(?:-|–|—|to)\s*(?P<end>\d+(?:\.\d+)?)\s*(?:months?|mos?)\b",
+    re.I,
+)
+URL_EXPERIENCE_RANGE_RE = re.compile(
+    r"(?P<start>\d+(?:\.\d+)?)-(?:to-)?(?P<end>\d+(?:\.\d+)?)-(?P<unit>months?|years?)",
+    re.I,
+)
 ALLOWED_RESUME_TYPES = {
     "application/pdf": ".pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -158,7 +181,80 @@ def _serialize_resume(resume: Resume) -> Dict[str, Any]:
     }
 
 
+def _raw_text(raw: Dict[str, Any], key: str) -> Optional[str]:
+    value = raw.get(key)
+    if value in (None, "", [], {}):
+        return None
+    if isinstance(value, list):
+        text = ", ".join(str(item).strip() for item in value if str(item).strip())
+        return text or None
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    text = str(value).strip()
+    if text.endswith(".0") and text.replace(".", "", 1).replace("-", "", 1).isdigit():
+        return text[:-2]
+    return text or None
+
+
+def _normalize_experience_unit(unit: str) -> str:
+    unit = unit.lower()
+    if unit.startswith("mo"):
+        return "months"
+    return "years"
+
+
+def _format_experience(start: str, end: Optional[str] = None, unit: str = "years", plus: bool = False) -> str:
+    label = _normalize_experience_unit(unit)
+    if end:
+        return f"{start}-{end} {label}"
+    if plus:
+        return f"{start}+ {label}"
+    return f"{start} {label}"
+
+
+def _extract_experience(text: str) -> Optional[str]:
+    if not text:
+        return None
+    match = EXPERIENCE_RANGE_RE.search(text)
+    if match:
+        unit = match.group("unit").lower()
+        nearby = text[max(0, match.start() - 24) : match.end() + 16].lower()
+        if unit.startswith("mo") and "contract" in nearby and "exp" not in nearby:
+            pass
+        else:
+            return _format_experience(match.group("start"), match.group("end"), match.group("unit"))
+    match = EXPERIENCE_MONTHS_SPAN_RE.search(text)
+    if match and "contract" not in text[max(0, match.start() - 24) : match.end() + 16].lower():
+        return _format_experience(match.group("start"), match.group("end"), "months")
+    match = EXPERIENCE_MONTHS_RE.search(text)
+    if match and "contract" not in text[max(0, match.start() - 24) : match.end() + 16].lower():
+        return _format_experience(match.group("start"), match.group("end"), match.group("unit"))
+    match = EXPERIENCE_PLUS_RE.search(text)
+    if match:
+        return _format_experience(match.group("start"), unit=match.group("unit"), plus=True)
+    match = EXPERIENCE_SINGLE_RE.search(text)
+    if match:
+        return _format_experience(match.group("start"), unit=match.group("unit"))
+    return None
+
+
+def _job_experience(job: Job, raw: Dict[str, Any]) -> Optional[str]:
+    experience = _raw_text(raw, "experience_range")
+    if experience:
+        return experience
+    for source in (job.title, job.description):
+        extracted = _extract_experience(source or "")
+        if extracted:
+            return extracted
+    url = job.job_url or ""
+    match = URL_EXPERIENCE_RANGE_RE.search(url)
+    if match:
+        return _format_experience(match.group("start"), match.group("end"), match.group("unit"))
+    return None
+
+
 def _serialize_user_job(job: Job, row: Optional[UserJob]) -> Dict[str, Any]:
+    raw = job.raw_data if isinstance(job.raw_data, dict) else {}
     data = serialize_job(job)
     data.update(
         {
@@ -168,6 +264,24 @@ def _serialize_user_job(job: Job, row: Optional[UserJob]) -> Dict[str, Any]:
             "reason": row.reason if row else None,
             "shortlisted": bool(row.shortlisted) if row else False,
             "ignored": bool(row.ignored) if row else False,
+            "experience": _job_experience(job, raw),
+            "job_skills": _raw_text(raw, "skills"),
+            "job_level": _raw_text(raw, "job_level"),
+            "job_function": _raw_text(raw, "job_function"),
+            "work_from_home_type": _raw_text(raw, "work_from_home_type"),
+            "listing_type": _raw_text(raw, "listing_type"),
+            "vacancy_count": _raw_text(raw, "vacancy_count"),
+            "company_industry": _raw_text(raw, "company_industry"),
+            "company_num_employees": _raw_text(raw, "company_num_employees"),
+            "company_rating": _raw_text(raw, "company_rating"),
+            "company_revenue": _raw_text(raw, "company_revenue"),
+            "company_reviews_count": _raw_text(raw, "company_reviews_count"),
+            "company_url": _raw_text(raw, "company_url"),
+            "company_url_direct": _raw_text(raw, "company_url_direct"),
+            "company_addresses": _raw_text(raw, "company_addresses"),
+            "company_description": _raw_text(raw, "company_description"),
+            "company_logo": _raw_text(raw, "company_logo"),
+            "emails": _raw_text(raw, "emails"),
         }
     )
     return data
@@ -375,11 +489,144 @@ def recalc_matches(user: User = Depends(get_current_user), db: Session = Depends
     return {"updated": count}
 
 
+def _clean_filter(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    text = value.strip()
+    return text or None
+
+
+def _distinct_values(values: List[Optional[str]]) -> List[str]:
+    unique = {value.strip() for value in values if value and str(value).strip()}
+    return sorted(unique, key=lambda item: item.lower())
+
+
+def _job_matches_filters(
+    job: Job,
+    title: Optional[str] = None,
+    company: Optional[str] = None,
+    location: Optional[str] = None,
+    site: Optional[str] = None,
+    job_type: Optional[str] = None,
+    experience: Optional[str] = None,
+    work_mode: Optional[str] = None,
+    industry: Optional[str] = None,
+) -> bool:
+    raw = job.raw_data if isinstance(job.raw_data, dict) else {}
+    if title and job.title != title:
+        return False
+    if company and job.company != company:
+        return False
+    if location and job.location != location:
+        return False
+    if site and (job.site or "").lower() != site.lower():
+        return False
+    if job_type and job.job_type != job_type:
+        return False
+    if experience and _job_experience(job, raw) != experience:
+        return False
+    if work_mode and _raw_text(raw, "work_from_home_type") != work_mode:
+        return False
+    if industry and _raw_text(raw, "company_industry") != industry:
+        return False
+    return True
+
+
+def _filtered_jobs(
+    db: Session,
+    jobs: Optional[List[Job]] = None,
+    title: Optional[str] = None,
+    company: Optional[str] = None,
+    location: Optional[str] = None,
+    site: Optional[str] = None,
+    job_type: Optional[str] = None,
+    experience: Optional[str] = None,
+    work_mode: Optional[str] = None,
+    industry: Optional[str] = None,
+) -> List[Job]:
+    source = jobs if jobs is not None else db.query(Job).order_by(Job.last_seen_at.desc()).all()
+    filters = {
+        "title": _clean_filter(title),
+        "company": _clean_filter(company),
+        "location": _clean_filter(location),
+        "site": _clean_filter(site),
+        "job_type": _clean_filter(job_type),
+        "experience": _clean_filter(experience),
+        "work_mode": _clean_filter(work_mode),
+        "industry": _clean_filter(industry),
+    }
+    if not any(filters.values()):
+        return source
+    return [job for job in source if _job_matches_filters(job, **filters)]
+
+
+@router.get("/me/jobs/filters")
+def list_job_filters(
+    title: Optional[str] = None,
+    company: Optional[str] = None,
+    location: Optional[str] = None,
+    site: Optional[str] = None,
+    job_type: Optional[str] = None,
+    experience: Optional[str] = None,
+    work_mode: Optional[str] = None,
+    industry: Optional[str] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    selected = {
+        "title": title,
+        "company": company,
+        "location": location,
+        "site": site,
+        "job_type": job_type,
+        "experience": experience,
+        "work_mode": work_mode,
+        "industry": industry,
+    }
+    all_jobs = db.query(Job).order_by(Job.last_seen_at.desc()).all()
+
+    def jobs_without(field: str) -> List[Job]:
+        params = dict(selected)
+        params[field] = None
+        return _filtered_jobs(db, jobs=all_jobs, **params)
+
+    title_jobs = jobs_without("title")
+    company_jobs = jobs_without("company")
+    location_jobs = jobs_without("location")
+    site_jobs = jobs_without("site")
+    job_type_jobs = jobs_without("job_type")
+    experience_jobs = jobs_without("experience")
+    work_mode_jobs = jobs_without("work_mode")
+    industry_jobs = jobs_without("industry")
+    return {
+        "titles": _distinct_values([job.title for job in title_jobs]),
+        "companies": _distinct_values([job.company for job in company_jobs]),
+        "locations": _distinct_values([job.location for job in location_jobs]),
+        "sites": _distinct_values([job.site for job in site_jobs]),
+        "job_types": _distinct_values([job.job_type for job in job_type_jobs]),
+        "experiences": _distinct_values(
+            [_job_experience(job, job.raw_data if isinstance(job.raw_data, dict) else {}) for job in experience_jobs]
+        ),
+        "work_modes": _distinct_values(
+            [_raw_text(job.raw_data if isinstance(job.raw_data, dict) else {}, "work_from_home_type") for job in work_mode_jobs]
+        ),
+        "industries": _distinct_values(
+            [_raw_text(job.raw_data if isinstance(job.raw_data, dict) else {}, "company_industry") for job in industry_jobs]
+        ),
+    }
+
+
 @router.get("/me/jobs")
 def list_my_jobs(
     q: Optional[str] = None,
+    title: Optional[str] = None,
     location: Optional[str] = None,
     company: Optional[str] = None,
+    site: Optional[str] = None,
+    job_type: Optional[str] = None,
+    experience: Optional[str] = None,
+    work_mode: Optional[str] = None,
+    industry: Optional[str] = None,
     min_score: Optional[float] = Query(None, ge=0, le=100),
     shortlisted: Optional[bool] = None,
     ignored: Optional[bool] = Query(False),
@@ -389,17 +636,29 @@ def list_my_jobs(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Job)
+    jobs = _filtered_jobs(
+        db,
+        title=title,
+        company=company,
+        location=location,
+        site=site,
+        job_type=job_type,
+        experience=experience,
+        work_mode=work_mode,
+        industry=industry,
+    )
     if q:
-        like = f"%{q}%"
-        query = query.filter(or_(Job.title.ilike(like), Job.description.ilike(like), Job.company.ilike(like)))
-    if location:
-        query = query.filter(Job.location.ilike(f"%{location}%"))
-    if company:
-        query = query.filter(Job.company.ilike(f"%{company}%"))
+        like = q.strip().lower()
+        jobs = [
+            job
+            for job in jobs
+            if like in (job.title or "").lower()
+            or like in (job.company or "").lower()
+            or like in (job.description or "").lower()
+        ]
 
-    total = query.count()
-    jobs = query.order_by(Job.last_seen_at.desc()).offset(offset).limit(limit).all()
+    total = len(jobs)
+    jobs = jobs[offset : offset + limit]
     if jobs:
         existing_ids = {
             row.job_id

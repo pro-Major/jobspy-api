@@ -9,8 +9,8 @@ from starlette.status import HTTP_429_TOO_MANY_REQUESTS
 
 from app.config import settings
 
-EXEMPT_PATHS = {"/health", "/ping", "/docs", "/redoc", "/openapi.json", "/app"}
-EXEMPT_PREFIXES = ("/app", "/static", "/api/v1/auth", "/api/v1/me")
+EXEMPT_PATHS = {"/health", "/ping", "/docs", "/redoc", "/openapi.json"}
+EXEMPT_PREFIXES = ("/api/v1/auth", "/api/v1/me")
 
 
 def is_rate_limit_exempt(path: str) -> bool:

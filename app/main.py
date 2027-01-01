@@ -11,8 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.cache import cache
@@ -181,42 +180,11 @@ app.include_router(api.router, prefix="/api/v1", tags=["Jobs"])
 app.include_router(health.router, tags=["Health"])
 app.include_router(me.router, prefix="/api/v1", tags=["Account"])
 
-STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
-FRONTEND_DIST = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
-if os.path.isdir(STATIC_DIR):
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-
-def _safe_frontend_file(path: str) -> Optional[str]:
-    if not path or not os.path.isdir(FRONTEND_DIST):
-        return None
-    candidate = os.path.abspath(os.path.join(FRONTEND_DIST, path))
-    if not candidate.startswith(FRONTEND_DIST + os.sep):
-        return None
-    if os.path.isfile(candidate):
-        return candidate
-    return None
-
-
-@app.get("/app", include_in_schema=False)
-@app.get("/app/{path:path}", include_in_schema=False)
-def serve_app(path: str = ""):
-    frontend_index = os.path.join(FRONTEND_DIST, "index.html")
-    if os.path.isfile(frontend_index):
-        asset = _safe_frontend_file(path)
-        if asset:
-            return FileResponse(asset)
-        return FileResponse(frontend_index)
-    index_path = os.path.join(STATIC_DIR, "index.html")
-    return FileResponse(index_path)
-
-
 @app.get("/", tags=["Info"])
 def read_root():
     return {
         "message": "Welcome to JobSpy Docker API!",
         "docs_url": "/docs",
-        "app_url": "/app",
         "frontend_dev_url": "http://127.0.0.1:5173",
         "api_root": "/api/v1",
         "health_check": "/health"
